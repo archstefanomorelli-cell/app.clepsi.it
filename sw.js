@@ -5,12 +5,35 @@
 //    suoni) non cambiano mai e si leggono dalla copia; la pagina si apre dalla
 //    copia e intanto si scarica quella nuova, per la volta successiva.
 //    I dati (database, funzioni del server) passano sempre dalla rete.
+//    La copia non deve mai bloccare l'app: se non risponde entro ATTESA_COPIA
+//    (su iPhone a volte resta appesa) si va in rete. Senza questo limite la
+//    pagina restava bianca e nemmeno «aggiorna» la riapriva.
 // 2. Riceve le notifiche mandate dal server anche ad app chiusa e, quando si
 //    toccano, apre la schermata giusta. I testi arrivano già pronti dal server.
 
-const VERSIONE = 'clepsi-v1';
+// v2: si riparte da una copia nuova, nel caso quella vecchia fosse rovinata.
+const VERSIONE = 'clepsi-v2';
 const FILE = `${VERSIONE}-file`;
 const PAGINE = `${VERSIONE}-pagine`;
+const ATTESA_COPIA = 1500;
+
+// La risposta della copia, o niente se non c'è, se c'è un errore o se tarda più di ATTESA_COPIA.
+function dallaCopia(nome, richiesta) {
+  const copia = caches
+    .open(nome)
+    .then((cache) => cache.match(richiesta))
+    .catch(() => undefined);
+  const scaduta = new Promise((risolvi) => setTimeout(() => risolvi(undefined), ATTESA_COPIA));
+  return Promise.race([copia, scaduta]);
+}
+
+// Tiene una copia della risposta, senza far aspettare nessuno.
+function salvaCopia(nome, richiesta, risposta) {
+  return caches
+    .open(nome)
+    .then((cache) => cache.put(richiesta, risposta))
+    .catch(() => undefined);
+}
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -37,15 +60,13 @@ self.addEventListener('fetch', (evento) => {
   if (fileFisso(url)) {
     // Dalla copia; se non c'è, dalla rete (e se ne tiene copia).
     evento.respondWith(
-      caches.open(FILE).then((cache) =>
-        cache.match(richiesta).then(
-          (copia) =>
-            copia ||
-            fetch(richiesta).then((risposta) => {
-              if (risposta.ok) cache.put(richiesta, risposta.clone());
-              return risposta;
-            }),
-        ),
+      dallaCopia(FILE, richiesta).then(
+        (copia) =>
+          copia ||
+          fetch(richiesta).then((risposta) => {
+            if (risposta.ok) evento.waitUntil(salvaCopia(FILE, richiesta, risposta.clone()));
+            return risposta;
+          }),
       ),
     );
     return;
@@ -55,22 +76,15 @@ self.addEventListener('fetch', (evento) => {
     // Tutte le schermate sono la stessa pagina: si apre dalla copia e intanto
     // si aggiorna. La prima volta (o senza copia) si aspetta la rete.
     const dallaRete = fetch(richiesta);
+    dallaRete.catch(() => undefined); // se si usa la copia, un errore di rete non conta
     // La copia si rinnova sempre dalla pagina principale, qualunque schermata
     // si apra: su app.clepsi.it le altre (per esempio quella aperta da una
     // notifica) arrivano come "pagina non trovata" e non si potrebbero salvare.
     const nuovaCopia = fetch(new Request('/', { cache: 'no-cache' }))
-      .then(async (risposta) => {
-        if (risposta.ok) await (await caches.open(PAGINE)).put('/', risposta);
-      })
+      .then((risposta) => (risposta.ok ? salvaCopia(PAGINE, '/', risposta) : undefined))
       .catch(() => undefined);
     evento.waitUntil(nuovaCopia);
-    evento.respondWith(
-      caches
-        .open(PAGINE)
-        .then((cache) => cache.match('/'))
-        .then((copia) => copia || dallaRete)
-        .catch(() => dallaRete),
-    );
+    evento.respondWith(dallaCopia(PAGINE, '/').then((copia) => copia || dallaRete));
   }
 });
 
