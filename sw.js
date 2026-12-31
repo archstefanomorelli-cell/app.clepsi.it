@@ -12,8 +12,6 @@
 //    toccano, apre la schermata giusta. I testi arrivano già pronti dal server.
 //    Su iPhone l'app può aprirsi sulla pagina iniziale lo stesso: per questo
 //    lascia anche un appunto, che l'app legge (src/notifiche/apertura.ts).
-//    E se l'app era aperta dietro l'iPhone non dice nemmeno del tocco: per
-//    questo si segna ogni notifica mostrata, e l'app guarda se c'è ancora.
 
 // v2: si riparte da una copia nuova, nel caso quella vecchia fosse rovinata.
 const VERSIONE = 'clepsi-v2';
@@ -23,7 +21,6 @@ const ATTESA_COPIA = 1500;
 // Gli stessi nomi sono in src/notifiche/apertura.ts.
 const COPIA_APERTURA = 'clepsi-apertura';
 const CHIAVE_APERTURA = '/apertura-da-notifica';
-const CHIAVE_ARRIVATA = '/notifica-arrivata/';
 
 // La risposta della copia, o niente se non c'è, se c'è un errore o se tarda più di ATTESA_COPIA.
 function dallaCopia(nome, richiesta) {
@@ -103,23 +100,15 @@ self.addEventListener('push', (evento) => {
   } catch {
     dati = { body: evento.data ? evento.data.text() : '' };
   }
-  const url = dati.url || '/';
-  // Senza un'etichetta sua (la notifica di prova) ne prende una che non si ripete.
-  const etichetta = dati.tag || `${url}-${Date.now()}`;
   // Su iPhone ogni notifica ricevuta va mostrata: niente notifiche silenziose.
   evento.waitUntil(
-    self.registration
-      .showNotification(dati.title || 'Clepsi', {
-        body: dati.body || '',
-        icon: '/icone/icona-192.png',
-        badge: '/icone/icona-192.png',
-        tag: etichetta,
-        data: { url },
-      })
-      // Dopo averla mostrata: prima, all'app sembrerebbe già toccata.
-      .then(() =>
-        salvaCopia(COPIA_APERTURA, CHIAVE_ARRIVATA + encodeURIComponent(etichetta), new Response(JSON.stringify({ url, etichetta, quando: Date.now() }))),
-      ),
+    self.registration.showNotification(dati.title || 'Clepsi', {
+      body: dati.body || '',
+      icon: '/icone/icona-192.png',
+      badge: '/icone/icona-192.png',
+      tag: dati.tag,
+      data: { url: dati.url || '/' },
+    }),
   );
 });
 
