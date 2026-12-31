@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["CM5T5HTR8P.it.clepsi.app"],
+        "components": [
+          { "/": "/licenze/*", "exclude": true },
+          { "/": "/icone/*", "exclude": true },
+          { "/": "/assets/*", "exclude": true },
+          { "/": "/_expo/*", "exclude": true },
+          { "/": "/*" }
+        ]
+      }
+    ]
+  }
+}

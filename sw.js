@@ -10,12 +10,17 @@
 //    pagina restava bianca e nemmeno «aggiorna» la riapriva.
 // 2. Riceve le notifiche mandate dal server anche ad app chiusa e, quando si
 //    toccano, apre la schermata giusta. I testi arrivano già pronti dal server.
+//    Su iPhone l'app può aprirsi sulla pagina iniziale lo stesso: per questo
+//    lascia anche un appunto, che l'app legge (src/notifiche/apertura.ts).
 
 // v2: si riparte da una copia nuova, nel caso quella vecchia fosse rovinata.
 const VERSIONE = 'clepsi-v2';
 const FILE = `${VERSIONE}-file`;
 const PAGINE = `${VERSIONE}-pagine`;
 const ATTESA_COPIA = 1500;
+// Gli stessi nomi sono in src/notifiche/apertura.ts.
+const COPIA_APERTURA = 'clepsi-apertura';
+const CHIAVE_APERTURA = '/apertura-da-notifica';
 
 // La risposta della copia, o niente se non c'è, se c'è un errore o se tarda più di ATTESA_COPIA.
 function dallaCopia(nome, richiesta) {
@@ -41,7 +46,7 @@ self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     caches
       .keys()
-      .then((nomi) => Promise.all(nomi.filter((n) => !n.startsWith(VERSIONE)).map((n) => caches.delete(n))))
+      .then((nomi) => Promise.all(nomi.filter((n) => !n.startsWith(VERSIONE) && n !== COPIA_APERTURA).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
@@ -107,18 +112,28 @@ self.addEventListener('push', (evento) => {
   );
 });
 
+// L'appunto per l'app: la schermata da aprire e quando è stata toccata la notifica.
+function lasciaAppunto(url) {
+  return salvaCopia(COPIA_APERTURA, CHIAVE_APERTURA, new Response(JSON.stringify({ url, quando: Date.now() })));
+}
+
 self.addEventListener('notificationclick', (evento) => {
   evento.notification.close();
-  const indirizzo = new URL((evento.notification.data && evento.notification.data.url) || '/', self.location.origin).href;
+  const indirizzo = new URL((evento.notification.data && evento.notification.data.url) || '/', self.location.origin);
+  // Senza aspettarlo: l'apertura della finestra deve partire subito dal tocco.
+  const appunto = lasciaAppunto(indirizzo.pathname + indirizzo.search);
+  evento.waitUntil(appunto);
   evento.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((finestre) => {
       for (const finestra of finestre) {
         if ('focus' in finestra) {
-          if ('navigate' in finestra) finestra.navigate(indirizzo);
-          return finestra.focus();
+          // Se la finestra non si lascia spostare, ci pensa l'app con l'appunto.
+          if ('navigate' in finestra) finestra.navigate(indirizzo.href).catch(() => undefined);
+          const avviso = appunto.then(() => finestra.postMessage({ clepsi: 'notifica-toccata' }));
+          return Promise.all([finestra.focus(), avviso]);
         }
       }
-      return self.clients.openWindow(indirizzo);
+      return self.clients.openWindow(indirizzo.href);
     }),
   );
 });
